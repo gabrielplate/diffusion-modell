@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diffusion auf Teilchenebene</title>
+<style>
+:root {
+  color-scheme: light;
+  --ink: #162b32;
+  --muted: #435b65;
+  --teal: #006d65;
+  --rust: #a53d2b;
+  --line: #cfdddb;
+  font: 16px/1.5 system-ui, sans-serif;
+  color: var(--ink);
+  background: #f3f7f6;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { width: min(100% - 28px, 880px); margin: 0 auto; padding: clamp(24px, 6vw, 56px) 0 36px; }
+header { margin-bottom: 24px; }
+h1 { margin: 0 0 8px; font-size: clamp(1.9rem, 5vw, 3rem); line-height: 1.08; letter-spacing: -.045em; }
+h2 { margin: 0; font-size: 1.2rem; }
+p { margin: 0; }
+header p, .note, .legend, .region { color: var(--muted); }
+.card { background: white; border: 1px solid var(--line); border-radius: 18px; padding: clamp(12px, 3vw, 24px); margin-bottom: 16px; }
+.regions, .counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.region { padding: 0 0 6px; text-align: center; font-size: .85rem; font-weight: 650; }
+canvas { display: block; width: 100%; }
+#vessel { aspect-ratio: 2 / 1; background: #eaf5f3; border: 2px solid #6c8c8a; border-radius: 9px; }
+.note { margin-top: 6px; font-size: .81rem; text-align: center; }
+.counts { margin: 14px 0; }
+.count { padding: 8px 10px; border-radius: 9px; background: #eaf5f3; color: var(--teal); }
+.count + .count { background: #fbeeea; color: var(--rust); }
+.count strong { display: block; font-size: .83rem; }
+.count span { font-size: 1.65rem; font-weight: 750; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.controls { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px 24px; }
+.buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+button { min-height: 48px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; font: inherit; font-weight: 700; color: var(--ink); background: white; cursor: pointer; }
+#toggle { color: white; background: var(--teal); border-color: var(--teal); }
+:focus-visible { outline: 3px solid #205f9b; outline-offset: 3px; }
+.range-label, .endpoints { display: flex; justify-content: space-between; gap: 8px; }
+.range-label { font-weight: 650; align-items: center; }
+output { background: #eaf5f3; color: var(--teal); min-width: 2.2em; text-align: center; border-radius: 6px; }
+input[type=range] { display: block; width: 100%; height: 44px; margin: -4px 0; accent-color: var(--teal); cursor: pointer; }
+.endpoints { color: var(--muted); font-size: .75rem; }
+.chart-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 5px 18px; }
+.legend { display: flex; gap: 15px; font-size: .81rem; }
+.key { display: inline-flex; gap: 6px; align-items: center; }
+.key::before { content: ''; width: 17px; border-top: 3px solid var(--teal); }
+.key + .key::before { border-color: var(--rust); border-top-style: dashed; }
+.axis-label { color: var(--muted); font-size: .8rem; margin-top: 12px; }
+#chart { height: clamp(178px, 34vw, 245px); }
+aside { border-left: 4px solid var(--teal) !important; }
+aside p + p { margin-top: 10px; }
+@media (max-width: 580px) { .controls { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Diffusion auf Teilchenebene</h1>
+<p>Die Punkte stellen Teilchen eines gelösten Stoffes dar. Wassermoleküle werden im Modell nicht dargestellt.</p>
+</header>
+<section class="card" aria-label="Simulation">
+<div class="regions" aria-hidden="true"><div class="region">Bereich A</div><div class="region">Bereich B</div></div>
+<canvas id="vessel" role="img" aria-label="Simulationsgefäß mit zwei gleich großen Bereichen und frei beweglichen Teilchen"></canvas>
+<p class="note">Die gestrichelte Linie dient nur zur Einteilung der Bereiche.</p>
+<div class="counts">
+<div class="count"><strong>Bereich A</strong><span id="count-a">15</span> Teilchen</div>
+<div class="count"><strong>Bereich B</strong><span id="count-b">5</span> Teilchen</div>
+</div>
+<div class="controls">
+<div class="buttons"><button id="toggle" type="button">Start</button><button id="restart" type="button">Neu starten</button></div>
+<div>
+<div class="range-label"><label for="amount">Anzahl der Teilchen</label><output id="quantity" for="amount">20</output></div>
+<input id="amount" type="range" min="2" max="32" step="2" value="20">
+<div class="endpoints" aria-hidden="true"><span>2</span><span>32</span></div>
+</div>
+</div>
+</section>
+<section class="card" aria-labelledby="graph-title">
+<div class="chart-head">
+<h2 id="graph-title">Teilchenzahl im Verlauf</h2>
+<div class="legend"><span class="key">Bereich A</span><span class="key">Bereich B</span></div>
+</div>
+<p class="axis-label">Anzahl der Teilchen</p>
+<canvas id="chart" role="img" aria-label="Live-Liniendiagramm der Teilchenzahlen in Bereich A und B über die Zeit"></canvas>
+</section>
+<aside class="card">
+<p><strong>Wichtig:</strong> Die einzelnen Teilchen bewegen sich zufällig und nicht gezielt von einer hohen zu einer niedrigen Konzentration. Ein Konzentrationsausgleich entsteht aus der ungeordneten Bewegung vieler Teilchen. Auch nach dem Konzentrationsausgleich bewegen sich die Teilchen weiter.</p>
+<p><strong>Modellgrenze:</strong> Dargestellt sind nur die Teilchen eines gelösten Stoffes. Die Wassermoleküle und ihre Wechselwirkungen mit den gelösten Teilchen werden nicht dargestellt.</p>
+</aside>
+</main>
+<script>
+'use strict';
+const vessel = document.querySelector('#vessel');
+const chart = document.querySelector('#chart');
+const amount = document.querySelector('#amount');
+const quantity = document.querySelector('#quantity');
+const toggle = document.querySelector('#toggle');
+const countA = document.querySelector('#count-a');
+const countB = document.querySelector('#count-b');
+
+// Feste Modellmaße halten Bewegung und Positionen bei Größenänderungen stabil.
+const width = 2;
+const height = 1;
+const radius = 0.022;
+const speed = 0.34;
+const step = 1 / 60;
+const sampleSteps = 30;
+const windowSeconds = 40;
+let total, particles, history, ticks;
+let running = false;
+let frameId = null;
+let previous = null;
+let accumulator = 0;
+
+function reset() {
+  total = Number(amount.value);
+  quantity.value = total;
+  const initialA = Math.min(total - 1, Math.round(total * 0.75));
+  particles = Array.from({ length: total }, (_, i) => ({
+    x: (i < initialA ? 0 : width / 2) + radius + Math.random() * (width / 2 - 2 * radius),
+    y: radius + Math.random() * (height - 2 * radius),
+    direction: Math.random() * 2 * Math.PI
+  }));
+  history = [{ time: 0, left: initialA }];
+  ticks = 0;
+  previous = null;
+  accumulator = 0;
+  updateCounts(initialA);
+  drawVessel();
+  drawChart();
+}
+
+function moveParticles() {
+  for (const particle of particles) {
+    // Richtungsänderungen sind unabhängig von Position, Zählung und anderen Teilchen.
+    particle.direction += (Math.random() - Math.random()) * 0.7;
+    particle.x += Math.cos(particle.direction) * speed * step;
+    particle.y += Math.sin(particle.direction) * speed * step;
+    if (particle.x < radius || particle.x > width - radius) {
+      const wall = particle.x < radius ? radius : width - radius;
+      particle.x = 2 * wall - particle.x;
+      particle.direction = Math.PI - particle.direction;
+    }
+    if (particle.y < radius || particle.y > height - radius) {
+      const wall = particle.y < radius ? radius : height - radius;
+      particle.y = 2 * wall - particle.y;
+      particle.direction = -particle.direction;
+    }
+  }
+}
+
+function countLeft() {
+  return particles.reduce((count, particle) => count + Number(particle.x < width / 2), 0);
+}
+
+function updateCounts(left) {
+  countA.textContent = left;
+  countB.textContent = total - left;
+}
+
+function record() {
+  const time = ticks / 60;
+  history.push({ time, left: countLeft() });
+  if (history[0].time < time - windowSeconds) history.shift();
+}
+
+function surface(canvas) {
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  const ratio = window.devicePixelRatio || 1;
+  const pixelWidth = Math.max(1, Math.round(w * ratio));
+  const pixelHeight = Math.max(1, Math.round(h * ratio));
+  if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+  if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(pixelWidth / Math.max(1, w), 0, 0, pixelHeight / Math.max(1, h), 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  return { ctx, w, h };
+}
+
+function drawVessel() {
+  const { ctx, w, h } = surface(vessel);
+  ctx.fillStyle = '#e2f0ed';
+  ctx.fillRect(0, 0, w / 2, h);
+  ctx.strokeStyle = '#6c8c8a';
+  ctx.setLineDash([5, 6]);
+  ctx.beginPath();
+  ctx.moveTo(w / 2, 0);
+  ctx.lineTo(w / 2, h);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = '#205a56';
+  for (const particle of particles) {
+    ctx.beginPath();
+    ctx.arc(particle.x * w / width, particle.y * h / height, radius * Math.min(w / width, h / height), 0, 2 * Math.PI);
+    ctx.fill();
+  }
+}
+
+function drawChart() {
+  const { ctx, w, h } = surface(chart);
+  const x0 = 29, x1 = w - 12, y0 = 12, y1 = h - 46;
+  const newest = history.at(-1).time;
+  const end = Math.max(windowSeconds, newest);
+  const start = end - windowSeconds;
+  const x = time => x0 + (time - start) / windowSeconds * (x1 - x0);
+  const y = count => y1 - count / total * (y1 - y0);
+  ctx.font = '12px system-ui, sans-serif';
+  ctx.fillStyle = '#435b65';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  for (const count of new Set([0, Math.round(total / 4), total / 2, Math.round(total * 3 / 4), total])) {
+    ctx.strokeStyle = '#d8e4e2';
+    ctx.beginPath();
+    ctx.moveTo(x0, y(count));
+    ctx.lineTo(x1, y(count));
+    ctx.stroke();
+    ctx.fillText(count, x0 - 6, y(count));
+  }
+  ctx.strokeStyle = '#809794';
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x0, y1);
+  ctx.lineTo(x1, y1);
+  ctx.stroke();
+  const interval = w < 360 ? 10 : 5;
+  ctx.textAlign = 'center';
+  for (let time = Math.ceil(start / interval) * interval; time <= end; time += interval) {
+    ctx.fillText(time, Math.min(x(time), w - 15), y1 + 13);
+  }
+  ctx.fillText('Zeit (s)', (x0 + x1) / 2, h - 9);
+  ctx.lineWidth = 2.2;
+  for (const series of [
+    { color: '#006d65', dash: [], value: sample => sample.left },
+    { color: '#a53d2b', dash: [5, 4], value: sample => total - sample.left }
+  ]) {
+    ctx.strokeStyle = ctx.fillStyle = series.color;
+    ctx.setLineDash(series.dash);
+    ctx.beginPath();
+    ctx.moveTo(x(history[0].time), y(series.value(history[0])));
+    for (const sample of history.slice(1)) ctx.lineTo(x(sample.time), y(series.value(sample)));
+    ctx.stroke();
+    ctx.beginPath();
+    const last = history.at(-1);
+    ctx.arc(x(last.time), y(series.value(last)), 3, 0, 2 * Math.PI);
+    ctx.fill();
+  }
+  ctx.setLineDash([]);
+  ctx.lineWidth = 1;
+}
+
+function animate(now) {
+  if (previous !== null) accumulator += Math.min((now - previous) / 1000, 0.1);
+  previous = now;
+  let chartChanged = false;
+  while (accumulator >= step) {
+    accumulator -= step;
+    moveParticles();
+    ticks++;
+    if (ticks % sampleSteps === 0) {
+      record();
+      chartChanged = true;
+    }
+  }
+  updateCounts(countLeft());
+  drawVessel();
+  if (chartChanged) drawChart();
+  frameId = requestAnimationFrame(animate);
+}
+
+function setRunning(value) {
+  if (running === value) return;
+  running = value;
+  toggle.textContent = running ? 'Pause' : 'Start';
+  previous = null;
+  if (running) frameId = requestAnimationFrame(animate);
+  else {
+    cancelAnimationFrame(frameId);
+    frameId = null;
+  }
+}
+
+toggle.addEventListener('click', () => setRunning(!running));
+document.querySelector('#restart').addEventListener('click', () => {
+  reset();
+  setRunning(true);
+});
+amount.addEventListener('input', () => {
+  setRunning(false);
+  reset();
+});
+reset();
+new ResizeObserver(drawVessel).observe(vessel);
+new ResizeObserver(drawChart).observe(chart);
+</script>
+</body>
+</html>
